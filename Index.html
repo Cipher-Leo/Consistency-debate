@@ -1,0 +1,143 @@
+Here it is as one `index.html`. The database SQL sits in a comment at the top. It can't run from the webpage, so **copy that part into Supabase's SQL Editor and run it once** (skip this if you already have). Voting won't work without it.
+
+```html
+<!doctype html>
+<!--
+===== DATABASE SETUP: copy the SQL below into Supabase > SQL Editor and run once =====
+
+create table public.votes (
+  user_id uuid primary key default auth.uid() references auth.users(id) on delete cascade,
+  player text not null check (player in ('messi','ronaldo','kaka','iniesta')),
+  created_at timestamptz not null default now()
+);
+alter table public.votes enable row level security;
+revoke all on public.votes from anon, authenticated;
+grant select on public.votes to authenticated;
+grant insert (player) on public.votes to authenticated;
+
+create policy "insert own vote" on public.votes for insert to authenticated
+  with check (user_id = auth.uid() and coalesce((auth.jwt()->>'is_anonymous')::boolean, false) = false);
+create policy "read own vote" on public.votes for select to authenticated using (user_id = auth.uid());
+
+create or replace function public.vote_results()
+returns table(player text, total bigint)
+language sql security definer set search_path = public
+as $$ select v.player, count(*) from public.votes v group by v.player $$;
+grant execute on function public.vote_results() to anon, authenticated;
+
+===== END OF SQL =====
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Most Consistent Footballer of All Time</title>
+<link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:wght@600;800&family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--navy:#08111F;--blue:#153A70;--gold:#F5C542;--green:#16A36A;--white:#fff;--grey:#AAB4C3}
+*{box-sizing:border-box;margin:0}html{scroll-behavior:smooth;scroll-padding-top:70px}
+body{background:var(--navy);color:var(--white);font:16px/1.6 Figtree,system-ui,sans-serif}
+h1,h2,h3{font-family:'Bodoni Moda',Georgia,serif;line-height:1.15}h2{font-size:clamp(1.7rem,4vw,2.6rem);margin-bottom:24px;text-align:center}
+a{color:inherit}nav{position:sticky;top:0;z-index:9;background:#08111Fee;display:flex;flex-wrap:wrap;gap:6px 20px;justify-content:center;align-items:center;padding:12px;border-bottom:1px solid #F5C54244;font-size:.9rem}
+nav a{text-decoration:none}nav a:hover{color:var(--gold)}.logo{font:800 1.1rem 'Bodoni Moda';color:var(--gold)}
+header{min-height:85vh;display:grid;place-content:center;justify-items:center;text-align:center;padding:40px 20px;gap:20px;
+background:radial-gradient(ellipse 35% 65% at 8% 0,#fff3,transparent 70%),radial-gradient(ellipse 35% 65% at 92% 0,#fff3,transparent 70%),radial-gradient(ellipse 90% 35% at 50% 105%,#16A36A66,transparent),linear-gradient(#08111F,#153A70)}
+h1{font-size:clamp(2.2rem,7vw,5rem);max-width:15ch;color:var(--gold)}
+button,.btn{background:var(--gold);color:var(--navy);border:0;border-radius:4px;padding:12px 24px;font:700 1rem Figtree,sans-serif;cursor:pointer;text-decoration:none;transition:transform .2s}
+button:hover,.btn:hover{transform:translateY(-2px)}button:disabled{opacity:.5;cursor:default;transform:none}:focus-visible{outline:3px solid var(--white);outline-offset:3px}
+section{padding:70px 20px;max-width:1150px;margin:auto}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:20px}
+.card{background:var(--blue);border-top:3px solid var(--gold);display:flex;flex-direction:column;gap:10px;padding-bottom:18px}
+.card>*:not(.pic){padding:0 18px}.card button{margin:0 18px;padding:10px}.pic{height:300px;background:#0d1d38 center top/cover}
+.muted{color:var(--grey);font-size:.88rem}summary{cursor:pointer;color:var(--gold);font-weight:600}
+.scroll{overflow-x:auto}table{width:100%;min-width:640px;border-collapse:collapse}th,td{padding:12px;border-bottom:1px solid #AAB4C333;text-align:left}th{color:var(--gold)}
+.bar{height:10px;background:#0006;margin:4px 0 16px}.bar i{display:block;height:100%;background:var(--gold);transition:width .6s}
+.panel{background:var(--blue);padding:24px;max-width:700px;margin:30px auto 0}
+input{padding:12px;border-radius:4px;border:0;font:inherit;width:100%;max-width:320px}#msg{text-align:center;color:#5fe0a8;min-height:1.6em;margin:16px 0}
+footer{border-top:1px solid #F5C54244;text-align:center;padding:40px 20px;display:grid;gap:10px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<nav aria-label="Main"><span class="logo">🏆 MCF</span><a href="#home">Home</a><a href="#nominees">Nominees</a><a href="#stats">Statistics</a><a href="#vote">Cast Your Vote</a><a href="#about">About the Award</a></nav>
+<header id="home">
+<h1>The Most Consistent Footballer of All Time</h1>
+<p>Four legends. Four extraordinary careers. One ultimate recognition.</p>
+<a class="btn" href="#vote">CAST YOUR VOTE</a>
+</header>
+<main>
+<section id="nominees"><h2>The nominees</h2><div class="grid" id="cards"></div>
+<p class="muted">Statistics as of 4 December 2026 (active players). Photos load from each player’s Wikipedia article; see it for photo credit and licence.</p></section>
+
+<section id="stats"><h2>Four legends. Four different journeys.</h2><div class="scroll"><table id="table"></table></div>
+<h3 style="margin:30px 0 12px">Career goals</h3><div id="goalbars"></div>
+<p class="muted">Assist figures are not official and differ by provider, because each counts penalties won, rebounds and deflections differently. Check totals against the linked sources before launch.<br>Sources: <a href="https://messixronaldo.com/all-time-stats/">Messi and Ronaldo</a>, <a href="https://simple.wikipedia.com/wiki/Kak%C3%A1">Kaká club record</a>, <a href="https://www.orlandocitysc.com/news/orlando-city-captain-kak-announces-he-will-not-return-2018">Kaká for Brazil</a>, <a href="https://www.thedailyaus.com.au/sport/barcelona-legend-andres-iniesta-has-retired-from-football">Iniesta</a>.</p></section>
+
+<section id="vote"><h2>Who deserves the title of the most consistent footballer of all time?</h2>
+<form class="panel" id="login"><p>Verify your email to vote. One vote per verified email.</p><p><input id="email" type="email" required placeholder="you@example.com" aria-label="Email address"> <button>Email me a link</button></p></form>
+<p id="msg" role="status"></p><div class="grid" id="ballot"></div>
+<div class="panel" aria-live="polite"><h3>Live results</h3><p class="muted" id="total"></p><div id="results"></div></div></section>
+
+<section id="about"><h2>About the award</h2><p>The Most Consistent Footballer of All Time Award celebrates extraordinary longevity, sustained excellence, remarkable performances, and the ability to remain at the highest level of football across different seasons and stages of a career.</p><br><p>This award recognises more than individual brilliance. It celebrates the dedication, discipline, adaptability, and consistency that define football greatness.</p></section>
+</main>
+<footer><span class="logo">🏆 The Most Consistent Footballer of All Time</span><p><a href="#nominees">Nominees</a> · <a href="#vote">Vote</a> · <a href="#about">About</a></p><p class="muted">Contact: your-email@example.com</p><p><a href="#">X</a> · <a href="#">Instagram</a> · <a href="#">Facebook</a></p><p class="muted">© 2026. An independent fan award, not affiliated with FIFA, UEFA or the players.</p></footer>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// PASTE YOUR SUPABASE DETAILS HERE (use the anon public key, never the service_role key)
+const SUPABASE_URL = "", SUPABASE_ANON_KEY = "";
+
+const P = [
+{id:"messi",name:"Lionel Messi",wiki:"Lionel_Messi",info:"Argentina · Forward · 2004–present",goals:937,assists:"468",bdo:8,ucl:4,wc:"Winner 2022, runner-up 2026",cont:"Copa América 2021, 2024",titles:"47",clubs:"Barcelona, PSG, Inter Miami",years:"23 seasons",
+ bio:"A forward and playmaker who has combined elite scoring with elite creation for two decades.",records:"91 goals in the 2012 calendar year; 8 Ballon d’Or awards."},
+{id:"ronaldo",name:"Cristiano Ronaldo",wiki:"Cristiano_Ronaldo",info:"Portugal · Forward · 2002–present",goals:988,assists:"307",bdo:5,ucl:5,wc:"No title",cont:"Euro 2016; Nations League 2019, 2025",titles:"36",clubs:"Sporting, Man United, Real Madrid, Juventus, Al Nassr",years:"25 seasons",
+ bio:"A relentless scorer who has delivered across England, Spain, Italy and Saudi Arabia.",records:"Most international goals (146); Real Madrid’s all-time top scorer (450)."},
+{id:"kaka",name:"Kaká",wiki:"Kaká",info:"Brazil · Attacking midfielder · 2001–2017",goals:237,assists:"No complete official total",bdo:1,ucl:1,wc:"Winner 2002",cont:"Confederations Cup 2005, 2009",titles:"Serie A 2004, La Liga 2012",clubs:"São Paulo, Milan, Real Madrid, Orlando City",years:"17 seasons",
+ bio:"An elegant, explosive playmaker who peaked as the world’s best in 2007.",records:"Ballon d’Or and FIFA World Player of the Year, 2007; 29 goals in 92 caps."},
+{id:"iniesta",name:"Andrés Iniesta",wiki:"Andrés_Iniesta",info:"Spain · Central midfielder · 2002–2024",goals:"≈101",assists:"135 for Barcelona (club only)",bdo:0,ucl:4,wc:"Winner 2010",cont:"Euro 2008, 2012",titles:"38",clubs:"Barcelona, Vissel Kobe, Emirates Club",years:"22 seasons",
+ bio:"A midfield master of control and big moments, including the winning goal in the 2010 World Cup final.",records:"674 Barcelona games and 131 Spain caps; Ballon d’Or runner-up 2010."}];
+
+const $=id=>document.getElementById(id);
+$("cards").innerHTML=P.map(p=>`<article class="card"><div class="pic" id="pic-${p.id}" role="img" aria-label="${p.name}"></div><h3>${p.name}</h3><p class="muted">${p.info}</p><p><b>${p.goals}</b> career goals<br><b>${p.bdo}</b> Ballon d’Or · <b>${p.ucl}</b> Champions League<br>World Cup: ${p.wc}</p><p>${p.bio}</p><details><summary>View Full Profile</summary><p class="muted">Assists: ${p.assists}<br>International: ${p.cont}<br>Trophies: ${p.titles}<br>Clubs: ${p.clubs}<br>Highlights: ${p.records}<br><a href="https://en.wikipedia.org/wiki/${p.wiki}" target="_blank" rel="noopener">Full career and photo credit</a></p></details><button data-v="${p.id}">Vote for This Player</button></article>`).join("");
+$("ballot").innerHTML=P.map(p=>`<button data-v="${p.id}">Vote ${p.name}</button>`).join("");
+const rows=[["Longevity","years"],["Goals","goals"],["Assists","assists"],["Ballon d’Or","bdo"],["Team trophies","titles"],["Champions Leagues","ucl"],["World Cup","wc"],["Other international","cont"],["Clubs played for","clubs"]];
+$("table").innerHTML=`<tr><th>Measure</th>${P.map(p=>`<th>${p.name}</th>`).join("")}</tr>`+rows.map(([l,k])=>`<tr><th>${l}</th>${P.map(p=>`<td>${p[k]}</td>`).join("")}</tr>`).join("");
+const bar=(label,value,pct)=>`<div>${label}: <b>${value}</b><div class="bar"><i style="width:${pct}%"></i></div></div>`;
+$("goalbars").innerHTML=P.map(p=>{const n=parseInt(String(p.goals).replace("≈",""));return bar(p.name,p.goals,n/10)}).join("");
+P.forEach(async p=>{try{const d=await(await fetch("https://en.wikipedia.org/api/rest_v1/page/summary/"+encodeURIComponent(p.wiki))).json();$("pic-"+p.id).style.backgroundImage=`url("${d.thumbnail.source}")`}catch{$("pic-"+p.id).textContent="Photo unavailable"}});
+
+const db=SUPABASE_URL&&window.supabase?window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY):null;
+let user=null,voted=null;
+const say=t=>$("msg").textContent=t;
+const lock=()=>document.querySelectorAll("[data-v]").forEach(b=>b.disabled=!!voted);
+async function results(){
+ const {data,error}=await db.rpc("vote_results");
+ if(error){$("total").textContent="Results could not load. Refresh to try again.";return}
+ const c=Object.fromEntries(data.map(r=>[r.player,Number(r.total)])),all=Object.values(c).reduce((a,b)=>a+b,0);
+ $("total").textContent=all+" votes cast";
+ $("results").innerHTML=P.map(p=>{const n=c[p.id]||0,x=all?(n*100/all).toFixed(1):0;return bar(p.name,`${n} votes (${x}%)`,x)}).join("");
+}
+async function start(){
+ if(!db){$("total").textContent="Voting is not connected yet.";return}
+ user=(await db.auth.getSession()).data.session?.user||null;
+ if(user){$("login").hidden=true;const {data}=await db.from("votes").select("player").maybeSingle();voted=data?.player;say(voted?"Your vote is recorded. Thank you.":"Email verified. Choose your player.");lock()}
+ results();setInterval(results,10000);
+}
+$("login").onsubmit=async e=>{e.preventDefault();if(!db)return say("Voting is not connected yet.");
+ const {error}=await db.auth.signInWithOtp({email:$("email").value,options:{emailRedirectTo:location.origin+location.pathname}});
+ say(error?error.message:"Check your email and open the link to vote.")};
+document.addEventListener("click",async e=>{
+ const id=e.target.dataset?.v;if(!id)return;
+ if(!db)return say("Voting is not connected yet."),$("vote").scrollIntoView();
+ if(!user){$("vote").scrollIntoView();return say("Verify your email first.")}
+ const name=P.find(p=>p.id===id).name;
+ if(!confirm(`Vote for ${name}? You can’t change it.`))return;
+ const {error}=await db.from("votes").insert({player:id});
+ $("vote").scrollIntoView();
+ if(error)return say(error.code==="23505"?"You have already voted.":"Vote not saved. Try again.");
+ voted=id;lock();say(`✓ Your vote for ${name} is recorded.`);results();
+});
+start();
+</script>
+</body>
+</html>
+```
